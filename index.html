@@ -200,9 +200,8 @@
         .trial-swap-entry:active { background:#99F6E4; color:#115E59; }
         .calendar-toolbar-row select { flex:0 1 auto; width:auto; max-width:58%; min-width:0; padding:4px 9px; font-size:1rem; margin:0; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:6px; color:#1E3A8A; font-weight:bold; }
         .trial-period-modal { max-width:760px; }
-        .trial-period-toolbar { display:flex; align-items:center; justify-content:center; gap:10px; margin:12px 0 6px; }
-        .trial-period-toolbar label { font-weight:700; white-space:nowrap; }
-        .trial-period-toolbar input { width:auto; min-width:145px; margin:0; padding:7px 8px; }
+        .trial-period-toolbar { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; margin:12px 0 6px; padding:8px 10px; border-radius:8px; background:#EEF2FF; color:#3730A3; font-size:.92rem; }
+        .trial-period-source-month { font-weight:800; white-space:nowrap; }
         .trial-period-range { text-align:center; font-weight:700; color:var(--primary); margin:5px 0 10px; }
         .trial-month-weekdays, .trial-month-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
         .trial-month-weekdays { margin-bottom:5px; color:var(--text-muted); font-size:.82rem; font-weight:700; text-align:center; }
@@ -244,8 +243,7 @@
             .trial-day-cell { min-height:58px; border-radius:7px; padding:4px 1px; }
             .trial-day-cell .trial-day-number { font-size:.78rem; }
             .trial-day-cell .trial-day-shift { font-size:.62rem; }
-            .trial-period-toolbar { gap:6px; }
-            .trial-period-toolbar input { min-width:125px; font-size:.94rem; }
+            .trial-period-toolbar { gap:5px; font-size:.88rem; }
             .trial-calendar-legend { gap:7px; font-size:.66rem; }
         }
         .trial-date-assignment { margin-top:12px; padding:12px; border:1px solid var(--border-color); border-radius:10px; background:#F8FAFC; }
@@ -625,11 +623,9 @@
     <label class="field-label" for="swapTeam">查看／調整班別（預設為你的專屬班別）</label>
     <select id="swapTeam" onchange="changeTrialSwapTeam()"></select>
 
-    <div class="trial-period-toolbar">
-      <button type="button" class="subtle-btn" onclick="changeTrialPeriodMonth(-1)" aria-label="上一期">◀</button>
-      <label for="swapPeriodMonth">班表期別</label>
-      <input type="month" id="swapPeriodMonth" onchange="changeTrialPeriodMonth(0)">
-      <button type="button" class="subtle-btn" onclick="changeTrialPeriodMonth(1)" aria-label="下一期">▶</button>
+    <div class="trial-period-toolbar" aria-live="polite">
+      <strong>班表月份依據：班表總覽</strong>
+      <span id="trialPeriodSourceMonth" class="trial-period-source-month"></span>
     </div>
     <div id="trialPeriodRange" class="trial-period-range"></div>
 
@@ -2628,8 +2624,8 @@
     // 所有檢查依標準排班與暫存變更計算，不讀取實際出勤模式。
     function pad2(value){return String(value).padStart(2,"0");}
     function defaultTrialPeriodMonth(){
-        // 預設依目前日曆月份顯示：上個月 16 日至本月 15 日；其他期別可用月份選擇器切換。
-        var d=getTWDate();
+        // 調換班表的月份唯一依據為「班表總覽」目前瀏覽的月份，不使用今天日期或獨立月份選擇器。
+        var d = (calendarViewDate instanceof Date && !isNaN(calendarViewDate.getTime())) ? calendarViewDate : getTWDate();
         return `${d.getFullYear()}-${pad2(d.getMonth()+1)}`;
     }
     function getTrialPeriodBounds(monthValue){
@@ -2640,9 +2636,13 @@
         return {start:formatDateToYYYYMMDD(start),end:formatDateToYYYYMMDD(end),month:monthValue};
     }
     function refreshTrialPeriodBounds(){
-        var bounds=getTrialPeriodBounds(getVal("swapPeriodMonth"));
+        // 每次開啟／重新整理調換班表時，都即時讀取班表總覽目前正在瀏覽的月份。
+        var monthValue = defaultTrialPeriodMonth();
+        var bounds=getTrialPeriodBounds(monthValue);
         if(!bounds)return false;
         trialPeriodStart=bounds.start;trialPeriodEnd=bounds.end;
+        var sourceLabel=el("trialPeriodSourceMonth");
+        if(sourceLabel)sourceLabel.textContent=`${Number(monthValue.slice(0,4))} 年 ${Number(monthValue.slice(5,7))} 月`;
         el("trialPeriodRange").textContent=`班表期間：${bounds.start.replace(/-/g,"/")} ～ ${bounds.end.replace(/-/g,"/")}`;
         return true;
     }
@@ -2654,7 +2654,7 @@
     function openShiftSwapModal(){
         trialSwapChanges=[];lastTrialCheck=null;selectedTrialSwapDate="";
         populateTrialTeamOptions();
-        setVal("swapPeriodMonth",defaultTrialPeriodMonth());
+        // 不另外選月份：直接跟隨班表總覽目前顯示的月份。
         refreshTrialPeriodBounds();
         var today=formatDateToYYYYMMDD(getTWDate());
         selectedTrialSwapDate=(today>=trialPeriodStart&&today<=trialPeriodEnd)?today:trialPeriodStart;
@@ -2665,17 +2665,6 @@
     function closeShiftSwapModal(){
         if(trialSwapChanges.length&&!confirm("目前還有尚未正式套用的調換預排，關閉後這些暫存會清除。確定關閉嗎？"))return;
         trialSwapChanges=[];lastTrialCheck=null;el("shiftSwapModal").classList.remove("show");
-    }
-    function changeTrialPeriodMonth(delta){
-        var previousMonth=trialPeriodEnd?trialPeriodEnd.slice(0,7):defaultTrialPeriodMonth();
-        if(trialSwapChanges.length&&!confirm("切換班表期別會清除目前尚未套用的調換預排，確定繼續嗎？")){
-            setVal("swapPeriodMonth",previousMonth);return;
-        }
-        var value=getVal("swapPeriodMonth"),p=value.split("-").map(Number),d=new Date(p[0],p[1]-1+(delta||0),1);
-        if(delta)setVal("swapPeriodMonth",`${d.getFullYear()}-${pad2(d.getMonth()+1)}`);
-        trialSwapChanges=[];lastTrialCheck=null;refreshTrialPeriodBounds();
-        selectedTrialSwapDate=trialPeriodStart;
-        renderTrialCalendar();renderTrialDateEditor();renderTrialPairs();renderTrialCheck(null);
     }
     function changeTrialSwapTeam(){
         if(trialSwapChanges.length&&!confirm("切換班別會清除目前尚未套用的調換預排，確定切換嗎？")){
