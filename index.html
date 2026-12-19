@@ -2174,13 +2174,14 @@
             if(photos.length){
                 html+=`<div class="journal-photo-grid">${photos.map((ph,i)=>{
                     var state=getJournalPhotoOcrLabel(ph),stateClass=(ph.ocrError||ph.ocrStatus==="failed")?"failed":((ph.ocrStatus==="success"||ph.ocrStatus==="empty")?"success":"");
-                    // 已完成維持綠色；「未發現目標手寫內容」這段沿用原本失敗提示紅色。
-                    var stateDisplay=ph.ocrStatus==="empty"&&state.startsWith("OCR 已完成（未發現目標手寫內容")
-                        ? `<span class="journal-photo-state-success">OCR 已完成</span><span class="journal-photo-state-no-target">${htmlEscape(state.slice("OCR 已完成".length))}</span>`
-                        : htmlEscape(state);
+                    // 「OCR 已完成」固定綠色；其後只要有括號補充文字，括號及內容一律紅色。
+                    var completedPrefix="OCR 已完成", noteStart=state.indexOf("（",completedPrefix.length);
+                    var stateDisplay=state.startsWith(completedPrefix)&&noteStart>=0
+                        ? `<span class="journal-photo-state-success">${htmlEscape(state.slice(0,noteStart))}</span><span class="journal-photo-state-no-target">${htmlEscape(state.slice(noteStart))}</span>`
+                        : (state.startsWith(completedPrefix)?`<span class="journal-photo-state-success">${htmlEscape(state)}</span>`:htmlEscape(state));
                     var errorHint=ph.ocrError?`<div class="journal-photo-error">原因：${htmlEscape(ph.ocrError)}</div>`:"";
                     var rawInspector=ph.ocrRawText?`<details style="margin-top:7px;"><summary style="cursor:pointer;font-size:12px;color:var(--muted);">查看 Gemini 原始辨識回傳</summary><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.5;background:var(--input-bg);padding:8px;border-radius:7px;margin-top:6px;">${htmlEscape(ph.ocrRawText)}</pre></details>`:"";
-                    return `<div class="journal-photo-item"><div class="journal-photo"><img data-drive-file="${htmlEscape(ph.fileId)}" alt="${sh}工作日誌照片 ${i+1}" onclick="openDrivePhoto('${htmlEscape(ph.fileId||"")}')"></div><div class="journal-photo-meta"><div class="journal-photo-state ${stateClass}">照片 ${i+1}・${htmlEscape(state)}</div>${errorHint}${rawInspector}<button type="button" class="subtle-btn journal-photo-retry" ${ph.ocrStatus==="processing"?"disabled":""} onclick="retryJournalPhotoOcr('${date}','${sh}',${i},this)">↻ ${ph.ocrStatus==="processing"?"雲端辨識中…":"重新 OCR"}</button><button type="button" class="subtle-btn journal-photo-delete" ${ph.ocrStatus==="processing"?"disabled":""} onclick="deleteJournalPhoto('${date}','${sh}',${i},this)">🗑️ 刪除照片</button></div></div>`;
+                    return `<div class="journal-photo-item"><div class="journal-photo"><img data-drive-file="${htmlEscape(ph.fileId)}" alt="${sh}工作日誌照片 ${i+1}" onclick="openDrivePhoto('${htmlEscape(ph.fileId||"")}')"></div><div class="journal-photo-meta"><div class="journal-photo-state ${stateClass}">照片 ${i+1}・${stateDisplay}</div>${errorHint}${rawInspector}<button type="button" class="subtle-btn journal-photo-retry" ${ph.ocrStatus==="processing"?"disabled":""} onclick="retryJournalPhotoOcr('${date}','${sh}',${i},this)">↻ ${ph.ocrStatus==="processing"?"雲端辨識中…":"重新 OCR"}</button><button type="button" class="subtle-btn journal-photo-delete" ${ph.ocrStatus==="processing"?"disabled":""} onclick="deleteJournalPhoto('${date}','${sh}',${i},this)">🗑️ 刪除照片</button></div></div>`;
                 }).join("")}</div>`;
             }
             // 相機入口：呼叫系統相機介面，capture=environment 提示優先使用後置鏡頭；每次拍攝一張，可重複新增。
