@@ -291,7 +291,8 @@
         .journal-photo-meta { padding:6px; display:grid; gap:5px; }
         .journal-photo-state { font-size:.72rem; line-height:1.35; color:#6B7280; min-height:2em; overflow-wrap:anywhere; }
         .journal-photo-state.failed { color:#B91C1C; font-weight:700; }
-        .journal-photo-state.success { color:#047857; }
+        .journal-photo-state.success { color:#047857; font-weight:700; }
+        .journal-photo-state.empty { color:#92400E; font-weight:700; }
         .journal-photo-retry { width:100%; padding:6px 3px; font-size:.76rem; white-space:nowrap; }
         .journal-photo-retry:disabled { opacity:.55; cursor:wait; }
         .journal-photo-delete { width:100%; padding:6px 3px; font-size:.76rem; color:#B91C1C; border-color:#FECACA; white-space:nowrap; }
@@ -2141,10 +2142,17 @@
             if(photo.ocrCloudState==="preparing")return "正在準備雲端辨識…";
             return photo.ocrCloudState==="processing"?"GAS 雲端辨識中…":"已排入雲端辨識…";
         }
-        if(photo.ocrError||photo.ocrStatus==="failed")return "OCR 失敗，可重新辨識";
+        if(photo.ocrError||photo.ocrStatus==="failed")return "OCR 失敗，可重新 OCR";
         if(photo.ocrStatus==="success")return "OCR 已完成";
-        if(photo.ocrStatus==="empty")return photo.ocrText?"本次未辨識到文字，舊文字仍保留":"未辨識到文字，可重試";
-        if((photo.ocrText||"").includes("未辨識到可讀的手寫文字"))return "未辨識到文字，可重試";
+        if(photo.ocrStatus==="empty"){
+            // 只有 Gemini 明確回傳「沒有目標手寫內容」標記，才顯示為已完成且未發現文字。
+            // 舊版曾把空白回傳也記為 empty，沒有明確標記的舊資料不得誤報為「沒有文字」。
+            var raw=String(photo.ocrRawText||"").trim();
+            var confirmedNoTarget=/^(?:（此區沒有手寫內容）|\[\[NO_HANDWRITING\]\])$/i.test(raw)||photo.ocrNoTargetText===true;
+            if(confirmedNoTarget)return photo.ocrText?"OCR 已完成（未發現目標手寫內容；原有文字保留）":"OCR 已完成（未發現目標手寫內容）";
+            return "OCR 無可用文字結果，無法確認是否有手寫內容；可重新 OCR";
+        }
+        if((photo.ocrText||"").includes("未辨識到可讀的手寫文字"))return "OCR 無可用文字結果，可重新 OCR";
         if(photo.ocrText)return "已有辨識文字";
         return "尚未辨識，可按重新 OCR";
     }
@@ -2160,10 +2168,10 @@
             var shiftColorClass=sh==="晚班"?"night":(sh==="早班"?"morn":"mid");
             var r=getJournalRecord(date,sh,false),photos=r?.photos||[],text=r?.text||"";
             html+=`<div class="journal-shift-card journal-shift-card-${shiftColorClass}"><div class="journal-shift-head journal-shift-head-${shiftColorClass}"><span class="journal-shift-title journal-shift-title-${shiftColorClass}">${date.replace(/-/g,"/")} ${sh}</span><span class="journal-note">${photos.length?`已保存 ${photos.length} 張照片`:"尚未上傳照片"}</span></div>`;
-            html+=`<div class="journal-note" style="margin:0 0 8px;">拍照會呼叫手機系統相機，並優先要求使用後置鏡頭；也可從相簿一次選取多張。可重複新增，已上傳照片會保留。OCR 失敗時，可在該張照片下方按「重新 OCR」。</div>`;
+            html+=`<div class="journal-note" style="margin:0 0 8px;">拍照會呼叫手機系統相機，並優先要求使用後置鏡頭；也可從相簿一次選取多張。可重複新增，已上傳照片會保留。OCR 完成、未發現目標手寫內容或辨識失敗，都可以按該張照片下方的「重新 OCR」，不必重新上傳。</div>`;
             if(photos.length){
                 html+=`<div class="journal-photo-grid">${photos.map((ph,i)=>{
-                    var state=getJournalPhotoOcrLabel(ph),stateClass=(ph.ocrError||ph.ocrStatus==="failed")?"failed":(ph.ocrStatus==="success"?"success":"");
+                    var state=getJournalPhotoOcrLabel(ph),stateClass=(ph.ocrError||ph.ocrStatus==="failed")?"failed":(ph.ocrStatus==="success"?"success":(ph.ocrStatus==="empty"?"empty":""));
                     var errorHint=ph.ocrError?`<div class="journal-photo-error">原因：${htmlEscape(ph.ocrError)}</div>`:"";
                     var rawInspector=ph.ocrRawText?`<details style="margin-top:7px;"><summary style="cursor:pointer;font-size:12px;color:var(--muted);">查看 Gemini 原始辨識回傳</summary><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.5;background:var(--input-bg);padding:8px;border-radius:7px;margin-top:6px;">${htmlEscape(ph.ocrRawText)}</pre></details>`:"";
                     return `<div class="journal-photo-item"><div class="journal-photo"><img data-drive-file="${htmlEscape(ph.fileId)}" alt="${sh}工作日誌照片 ${i+1}" onclick="openDrivePhoto('${htmlEscape(ph.fileId||"")}')"></div><div class="journal-photo-meta"><div class="journal-photo-state ${stateClass}">照片 ${i+1}・${htmlEscape(state)}</div>${errorHint}${rawInspector}<button type="button" class="subtle-btn journal-photo-retry" ${ph.ocrStatus==="processing"?"disabled":""} onclick="retryJournalPhotoOcr('${date}','${sh}',${i},this)">↻ ${ph.ocrStatus==="processing"?"雲端辨識中…":"重新 OCR"}</button><button type="button" class="subtle-btn journal-photo-delete" ${ph.ocrStatus==="processing"?"disabled":""} onclick="deleteJournalPhoto('${date}','${sh}',${i},this)">🗑️ 刪除照片</button></div></div>`;
@@ -2306,7 +2314,8 @@
                 photo.ocrEnqueuedAt=result.queuedAt||new Date().toISOString();
                 photo.ocrError="";
                 photo.ocrRawText="";
-                photo.ocrText="";
+                photo.ocrNoTargetText=false;
+                // 重新 OCR 期間保留上一次已辨識文字；新結果成功時才覆寫，避免重試失敗或判定無記事時遺失舊資料。
                 photo.ocrSource="cloud_original";
                 var record=getJournalRecord(date,shift,false);
                 if(record){record.updatedAt=new Date().toISOString();saveExtendedAppData();}
@@ -2406,6 +2415,7 @@
                 if(!result.jobFound){
                     item.photo.ocrStatus="failed";
                     item.photo.ocrCloudState="failed";
+                    item.photo.ocrNoTargetText=false;
                     item.photo.ocrError="找不到這張照片的雲端辨識工作。請按「重新 OCR」重新排入。";
                     item.record.updatedAt=new Date().toISOString();saveExtendedAppData();
                     if(isWorkJournalTabActive()&&getVal("queryDate")===item.record.date)renderWorkJournal();
@@ -2417,22 +2427,38 @@
                     var raw=String(result.rawText||"");
                     var recognized=cleanJournalOcrText(raw);
                     item.photo.ocrRawText=raw;
-                    item.photo.ocrText=recognized;
-                    item.photo.ocrStatus=recognized?"success":"empty";
-                    item.photo.ocrError="";
                     item.photo.lastOcrAt=result.completedAt||new Date().toISOString();
                     item.photo.ocrAttempts=Number(result.attempts||1);
-                    if(recognized){
+                    item.photo.ocrError="";
+                    var explicitNoTarget=(result.resultType==="no_target_handwriting")||/^(?:（此區沒有手寫內容）|\[\[NO_HANDWRITING\]\])$/i.test(raw.trim());
+                    if(result.jobState==="empty"&&explicitNoTarget){
+                        // 只有新版明確結果類型或 Gemini 原始標記，才能判定為「未發現目標手寫內容」。
+                        // 舊版曾把空白回傳也記成 empty；沒有明確標記時必須視為無法判定，不能誤報無文字。
+                        // 同時保留上一次 OCR 文字及日誌內容，避免重新辨識的空結果覆蓋既有資料。
+                        item.photo.ocrStatus="empty";
+                        item.photo.ocrNoTargetText=true;
+                    }else if(recognized){
+                        item.photo.ocrStatus="success";
+                        item.photo.ocrNoTargetText=false;
+                        item.photo.ocrText=recognized;
                         if(isWorkJournalTabActive()&&getVal("queryDate")===item.record.date){
                             var editor=el("journalText_"+item.record.shift);if(editor)item.record.text=editor.value;
                         }
                         replaceJournalOcrBlock(item.record,item.photo,item.record.shift,item.index,`【工作記事第4點以後】\n${recognized}`);
+                    }else{
+                        // Gemini 回傳了內容但清理後沒有任何可用記事，不可把它誤判為「照片沒有文字」。
+                        item.photo.ocrStatus="failed";
+                        item.photo.ocrNoTargetText=false;
+                        item.photo.ocrError=result.jobState==="empty"?
+                            "雲端舊版結果只有空白，沒有明確的「未發現手寫內容」標記；無法判定照片是否真的沒有文字，請重新 OCR。":
+                            "Gemini 有回傳內容，但整理後沒有可用的工作記事文字；無法確認照片是否沒有手寫內容，請重新 OCR。";
                     }
                     item.record.updatedAt=new Date().toISOString();saveExtendedAppData();
                     if(isWorkJournalTabActive()&&getVal("queryDate")===item.record.date)renderWorkJournal();
                     searchWorkJournals();
                 }else if(result.jobState==="failed"||result.jobState==="cancelled"){
                     item.photo.ocrStatus="failed";
+                    item.photo.ocrNoTargetText=false;
                     item.photo.ocrError=result.error||"雲端辨識失敗，請重新 OCR。";
                     item.photo.lastOcrAt=new Date().toISOString();
                     item.record.updatedAt=new Date().toISOString();saveExtendedAppData();
@@ -2456,7 +2482,7 @@
         var record=getJournalRecord(date,shift,false),photo=record&&record.photos[photoIndex];
         if(!photo||!photo.fileId||photo.ocrStatus==="processing")return;
         var currentTextEditor=el("journalText_"+shift);if(currentTextEditor)record.text=currentTextEditor.value;
-        photo.ocrStatus="processing";photo.ocrCloudState="preparing";photo.ocrError="";photo.ocrRawText="";
+        photo.ocrStatus="processing";photo.ocrCloudState="preparing";photo.ocrError="";photo.ocrRawText="";photo.ocrNoTargetText=false;
         saveExtendedAppData();renderWorkJournal();
         var status=promptStatusLine(date,shift);if(status)status.innerText=`第 ${photoIndex+1} 張照片正在重新建立雲端辨識工作…`;
         await queueJournalPhotoOcr(date,shift,photo,photoIndex,true);
